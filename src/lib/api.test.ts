@@ -15,8 +15,21 @@ afterEach(() => {
 describe("api client", () => {
   it("uses the local proxy by default and the deployed backend in production", () => {
     expect(resolveApiBaseUrl({ PROD: false })).toBe("/api");
-    expect(resolveApiBaseUrl({ PROD: true })).toBe("https://api-4u8p.onrender.com/api");
+    expect(() => resolveApiBaseUrl({ PROD: true })).toThrow("VITE_API_BASE_URL");
     expect(resolveApiBaseUrl({ PROD: true, VITE_API_BASE_URL: "https://custom.example/api/" })).toBe("https://custom.example/api");
+  });
+  it("refreshes a stale CSRF token once without retrying indefinitely", async () => {
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(new Response(JSON.stringify({ code: "OK", data: { csrfToken: "stale" } }), { status: 200 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ code: "CSRF_REJECTED", message: "invalid", data: {} }), { status: 403 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ code: "OK", data: { csrfToken: "fresh" } }), { status: 200 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ code: "OK", data: {} }), { status: 200 }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    await api.pauseIntegration("int_1");
+    expect(fetchMock).toHaveBeenCalledTimes(4);
+    expect((fetchMock.mock.calls[1][1] as RequestInit).headers).toMatchObject({ "X-CSRF-Token": "stale" });
+    expect((fetchMock.mock.calls[3][1] as RequestInit).headers).toMatchObject({ "X-CSRF-Token": "fresh" });
   });
   it("unwraps the { code, message, data } envelope", async () => {
     mockFetch(

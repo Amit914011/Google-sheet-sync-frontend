@@ -22,7 +22,8 @@ export type FrontendRuntimeEnv = { VITE_API_BASE_URL?: string; PROD?: boolean };
 export const resolveApiBaseUrl = (env: FrontendRuntimeEnv): string => {
   const configured = env.VITE_API_BASE_URL?.trim();
   if (configured) return configured.replace(/\/$/, "");
-  return env.PROD ? "https://api-4u8p.onrender.com/api" : "/api";
+  if (env.PROD) throw new Error("VITE_API_BASE_URL is required for production builds");
+  return "/api";
 };
 
 export class ApiError extends Error {
@@ -75,45 +76,60 @@ async function parseBody(res: Response): Promise<unknown> {
 export class ApiClient {
   private base = resolveApiBaseUrl(import.meta.env);
   private csrfToken: string | null = null;
+  private csrfPromise: Promise<string> | null = null;
 
-  private async ensureCsrf(): Promise<string> {
+  private async ensureCsrf(force = false): Promise<string> {
+    if (force) this.csrfToken = null;
     if (this.csrfToken) return this.csrfToken;
-    const res = await fetch(`${this.base}/v1/auth/csrf`, { credentials: "include", cache: "no-store" });
-    const parsed = await parseBody(res) as Envelope | null;
-    const token = parsed?.data && typeof parsed.data === "object"
-      ? (parsed.data as { csrfToken?: unknown }).csrfToken
-      : undefined;
-    if (!res.ok || typeof token !== "string") throw new ApiError("Could not establish a secure request token.", "CSRF_FAILED", res.status);
-    this.csrfToken = token;
-    return token;
+    if (this.csrfPromise) return this.csrfPromise;
+    this.csrfPromise = (async () => {
+      const res = await fetch(`${this.base}/v1/auth/csrf`, { credentials: "include", cache: "no-store" });
+      const parsed = await parseBody(res) as Envelope | null;
+      const token = parsed?.data && typeof parsed.data === "object"
+        ? (parsed.data as { csrfToken?: unknown }).csrfToken
+        : undefined;
+      if (!res.ok || typeof token !== "string") throw new ApiError("Could not establish a secure request token.", "CSRF_FAILED", res.status);
+      this.csrfToken = token;
+      return token;
+    })();
+    try {
+      return await this.csrfPromise;
+    } finally {
+      this.csrfPromise = null;
+    }
   }
 
   clearCsrf(): void { this.csrfToken = null; }
 
   private async request<T>(input: string, init: RequestInit = {}, unwrap = true): Promise<T> {
-    let res: Response;
     const method = (init.method || "GET").toUpperCase();
-    const csrf = ["POST", "PUT", "PATCH", "DELETE"].includes(method) ? await this.ensureCsrf() : undefined;
-
-    try {
-      res = await fetch(`${this.base}${input}`, {
-        ...init,
-        credentials: "include",
-        headers: {
-          "Content-Type": "application/json",
-          ...(csrf ? { "X-CSRF-Token": csrf } : {}),
-          ...(init.headers as Record<string, string> | undefined),
-        },
-      });
-    } catch {
-      throw new ApiError(
-        "Could not reach the server. Check that the backend is running.",
-        "NETWORK_ERROR",
-        0
-      );
+    const stateChanging = ["POST", "PUT", "PATCH", "DELETE"].includes(method);
+    let res: Response = new Response(null, { status: 599 });
+    let parsedBody: unknown;
+    let bodyAlreadyParsed = false;
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      const csrf = stateChanging ? await this.ensureCsrf(attempt === 1) : undefined;
+      try {
+        res = await fetch(`${this.base}${input}`, {
+          ...init,
+          credentials: "include",
+          headers: {
+            "Content-Type": "application/json",
+            ...(csrf ? { "X-CSRF-Token": csrf } : {}),
+            ...(init.headers as Record<string, string> | undefined),
+          },
+        });
+      } catch {
+        throw new ApiError("Could not reach the server. Check that the backend is running.", "NETWORK_ERROR", 0);
+      }
+      if (!(stateChanging && attempt === 0 && res.status === 403)) break;
+      parsedBody = await parseBody(res);
+      bodyAlreadyParsed = true;
+      if ((parsedBody as Envelope | null)?.code !== "CSRF_REJECTED") break;
+      this.clearCsrf();
     }
 
-    const parsed = await parseBody(res);
+    const parsed = bodyAlreadyParsed ? parsedBody : await parseBody(res);
     const body: Envelope = parsed !== null && typeof parsed === "object" ? (parsed as Envelope) : {};
 
     if (!res.ok) {
@@ -172,6 +188,10 @@ export class ApiClient {
     const result = await this.post<Record<string, never>>("/v1/auth/logout");
     this.clearCsrf();
     return result;
+  }
+
+  register(body: { username: string; email: string; password: string }) {
+    return this.post<{ user: AuthUser }>("/v1/auth/register", body);
   }
 
   // Dashboard
