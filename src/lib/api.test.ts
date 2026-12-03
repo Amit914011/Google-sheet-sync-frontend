@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { ApiError, api, getErrorMessage } from "./api";
+import { ApiError, api, getErrorMessage, resolveApiBaseUrl } from "./api";
 
 function mockFetch(status: number, body: string) {
   const fn = vi.fn().mockResolvedValue(new Response(body, { status }));
@@ -13,6 +13,11 @@ afterEach(() => {
 });
 
 describe("api client", () => {
+  it("uses the local proxy by default and the deployed backend in production", () => {
+    expect(resolveApiBaseUrl({ PROD: false })).toBe("/api");
+    expect(resolveApiBaseUrl({ PROD: true })).toBe("https://api-4u8p.onrender.com/api");
+    expect(resolveApiBaseUrl({ PROD: true, VITE_API_BASE_URL: "https://custom.example/api/" })).toBe("https://custom.example/api");
+  });
   it("unwraps the { code, message, data } envelope", async () => {
     mockFetch(
       200,

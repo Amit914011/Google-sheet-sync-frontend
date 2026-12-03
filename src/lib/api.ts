@@ -1,6 +1,6 @@
 /**
  * Typed API client for the Google Sheets Automation backend.
- * Uses relative /api URLs (proxied by Vite to http://127.0.0.1:5000 in dev).
+ * Uses the configured backend URL in production and the Vite /api proxy locally.
  *
  * The backend wraps every response as { code, message, data }.
  * `request()` unwraps `data` so callers receive the payload directly,
@@ -15,6 +15,14 @@ type Envelope = {
 
 export type AuditAwareResponse = {
   auditWarning?: string;
+};
+
+export type FrontendRuntimeEnv = { VITE_API_BASE_URL?: string; PROD?: boolean };
+
+export const resolveApiBaseUrl = (env: FrontendRuntimeEnv): string => {
+  const configured = env.VITE_API_BASE_URL?.trim();
+  if (configured) return configured.replace(/\/$/, "");
+  return env.PROD ? "https://api-4u8p.onrender.com/api" : "/api";
 };
 
 export class ApiError extends Error {
@@ -65,7 +73,7 @@ async function parseBody(res: Response): Promise<unknown> {
 }
 
 export class ApiClient {
-  private base = "/api";
+  private base = resolveApiBaseUrl(import.meta.env);
   private csrfToken: string | null = null;
 
   private async ensureCsrf(): Promise<string> {
