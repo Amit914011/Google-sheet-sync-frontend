@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { ArrowUpRight, Plus, RefreshCw, Sheet, Workflow } from "lucide-react";
 import { api, getErrorMessage } from "../lib/api";
+import type { AuditAwareResponse } from "../lib/api";
 import { Button } from "../components/ui/Button";
 import { Badge } from "../components/ui/Badge";
 import { useToast } from "../components/ui/ToastProvider";
@@ -27,7 +28,7 @@ const STATUS_CONFIG: Record<IntegrationStatus, { label: string; variant: "second
 interface ArchiveTarget { id: string; name: string }
 
 export default function IntegrationsPage() {
-  const { success, error } = useToast();
+  const { success, warning, error } = useToast();
   const navigate = useNavigate();
   const [items, setItems] = useState<Integration[]>([]);
   const [loading, setLoading] = useState(true);
@@ -63,9 +64,11 @@ export default function IntegrationsPage() {
     const id = integration.integrationId;
     setActionLoading(id);
     try {
-      if (action === "resume") await api.resumeIntegration(id);
-      else await api.pauseIntegration(id);
+      const result: AuditAwareResponse = action === "resume"
+        ? await api.resumeIntegration(id)
+        : await api.pauseIntegration(id);
       success(action === "resume" ? "Integration resumed successfully" : "Integration paused successfully");
+      if (result.auditWarning) warning("Mutation completed with an audit warning", result.auditWarning);
       await load();
     } catch (err) {
       error(action === "resume" ? "Failed to resume integration" : "Failed to pause integration", getErrorMessage(err));
@@ -78,8 +81,9 @@ export default function IntegrationsPage() {
     if (!deleteModal) return;
     setActionLoading(deleteModal.id);
     try {
-      await api.archiveIntegration(deleteModal.id);
+      const result = await api.archiveIntegration(deleteModal.id);
       success("Integration archived successfully");
+      if (result.auditWarning) warning("Mutation completed with an audit warning", result.auditWarning);
       setDeleteModal(null);
       await load();
     } catch (err) {

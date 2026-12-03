@@ -41,6 +41,56 @@ describe("api client", () => {
     expect(summary.totalIntegrations).toBe(2);
   });
 
+  it("preserves audit warnings on successful mutation responses", async () => {
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(new Response(
+        JSON.stringify({ code: "OK", data: { csrfToken: "csrf-for-test" } }),
+        { status: 200 },
+      ))
+      .mockResolvedValueOnce(new Response(
+        JSON.stringify({
+          code: "OK",
+          message: "Integration paused",
+          data: {
+            integration: { integrationId: "int_1" },
+            auditWarning: "Operation completed, but its audit event could not be recorded",
+          },
+        }),
+        { status: 200 },
+      ));
+    vi.stubGlobal("fetch", fetchMock);
+
+    const result = await api.pauseIntegration("int_1");
+
+    expect(result.auditWarning).toContain("audit event could not be recorded");
+  });
+
+  it("uses the protected manual sync endpoint and preserves its summary", async () => {
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(new Response(JSON.stringify({ code: "OK", data: { csrfToken: "csrf-for-test" } }), { status: 200 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ code: "OK", data: { sync: { status: "success", rowsImported: 2 } } }), { status: 200 }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    const result = await api.syncIntegration("int_1");
+
+    expect(result.sync.status).toBe("success");
+    expect(fetchMock.mock.calls[1][0]).toBe("/api/v1/integrations/int_1/sync");
+    expect((fetchMock.mock.calls[1][1] as RequestInit).headers).toMatchObject({ "X-CSRF-Token": "csrf-for-test" });
+  });
+
+  it("tests connection without calling the import endpoint", async () => {
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(new Response(JSON.stringify({ code: "OK", data: { csrfToken: "csrf-for-test" } }), { status: 200 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ code: "OK", data: { status: "not_configured", canSync: false, blockers: ["Google credentials are not configured"] } }), { status: 200 }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    const result = await api.testIntegrationConnection("int_1");
+
+    expect(result.status).toBe("not_configured");
+    expect(fetchMock.mock.calls[1][0]).toBe("/api/v1/integrations/int_1/test-connection");
+    expect(fetchMock.mock.calls.some(([url]) => url === "/api/v1/integrations/int_1/sync")).toBe(false);
+  });
+
   it("includes browser credentials on CSRF, login, and restored-session requests", async () => {
     api.clearCsrf();
     const responses = [

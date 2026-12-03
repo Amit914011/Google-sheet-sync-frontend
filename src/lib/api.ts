@@ -13,6 +13,10 @@ type Envelope = {
   data?: unknown;
 };
 
+export type AuditAwareResponse = {
+  auditWarning?: string;
+};
+
 export class ApiError extends Error {
   code: string;
   status: number;
@@ -191,6 +195,9 @@ export class ApiClient {
     description?: string;
     leadSource: string;
     sheetName: string;
+    spreadsheetId?: string;
+    dataRange?: string;
+    googleCredentialRef?: string;
     headerRow: number;
     fieldMappings: Array<{ sheetColumn: string; leadField: string }>;
     assignment: { type: string; rule: string };
@@ -200,6 +207,7 @@ export class ApiClient {
       integration: Integration;
       token: string;
       tokenWarning: string;
+      auditWarning?: string;
     }>("/v1/integrations", body);
   }
 
@@ -208,32 +216,32 @@ export class ApiClient {
   }
 
   updateIntegration(id: string, body: Partial<Integration>) {
-    return this.patch<{ integration: Integration }>(
+    return this.patch<{ integration: Integration } & AuditAwareResponse>(
       `/v1/integrations/${encodeURIComponent(id)}`,
       body
     );
   }
 
   pauseIntegration(id: string) {
-    return this.post<{ integration: Integration }>(
+    return this.post<{ integration: Integration } & AuditAwareResponse>(
       `/v1/integrations/${encodeURIComponent(id)}/pause`
     );
   }
 
   resumeIntegration(id: string) {
-    return this.post<{ integration: Integration }>(
+    return this.post<{ integration: Integration } & AuditAwareResponse>(
       `/v1/integrations/${encodeURIComponent(id)}/resume`
     );
   }
 
   archiveIntegration(id: string) {
-    return this.post<{ integration: Integration }>(
+    return this.post<{ integration: Integration } & AuditAwareResponse>(
       `/v1/integrations/${encodeURIComponent(id)}/archive`
     );
   }
 
   rotateToken(id: string) {
-    return this.post<{ token: string; tokenWarning: string }>(
+    return this.post<{ token: string; tokenWarning: string } & AuditAwareResponse>(
       `/v1/integrations/${encodeURIComponent(id)}/rotate-token`
     );
   }
@@ -264,6 +272,22 @@ export class ApiClient {
     return this.get<Paginated<SyncRun>>(
       `/v1/integrations/${encodeURIComponent(id)}/sync-runs?${qs}`
     );
+  }
+
+  syncIntegration(id: string) {
+    return this.post<{ sync: SyncSummary }>(`/v1/integrations/${encodeURIComponent(id)}/sync`);
+  }
+
+  getIntegrationSyncStatus(id: string) {
+    return this.get<SyncStatus>(`/v1/integrations/${encodeURIComponent(id)}/sync-status`);
+  }
+
+  testIntegrationConnection(id: string) {
+    return this.post<SyncReadiness & AuditAwareResponse>(`/v1/integrations/${encodeURIComponent(id)}/test-connection`);
+  }
+
+  getIntegrationSyncReadiness(id: string) {
+    return this.get<SyncReadiness & AuditAwareResponse>(`/v1/integrations/${encodeURIComponent(id)}/sync-readiness`);
   }
 
   // Audit events
@@ -327,12 +351,16 @@ export type Integration = {
   status: IntegrationStatus;
   leadSource: LeadSource;
   sheetName: string;
+  spreadsheetId?: string;
+  dataRange?: string;
+  googleCredentialRef?: string;
   headerRow: number;
   fieldMappings: FieldMapping[];
   assignment: AssignmentConfig;
   syncPolicy: SyncPolicy;
   cursor: CursorMetadata;
   lastSyncAt?: string;
+  lastSyncAttemptAt?: string;
   lastSyncStatus?: SyncRunStatus;
   createdAt: string;
   updatedAt: string;
@@ -347,6 +375,8 @@ export type SyncRun = {
   finishedAt?: string;
   rowsRead: number;
   rowsImported: number;
+  rowsCreated: number;
+  rowsUpdated: number;
   rowsSkipped: number;
   duplicateCount: number;
   errorCount: number;
@@ -354,6 +384,29 @@ export type SyncRun = {
   cursorBefore?: Record<string, unknown>;
   cursorAfter?: Record<string, unknown>;
   createdAt: string;
+};
+
+export type SyncSummary = Omit<SyncRun, "createdAt"> & { finishedAt: string; auditWarning?: string };
+
+export type SyncStatus = {
+  integrationId: string;
+  status: SyncRunStatus | "never";
+  lastAttemptAt?: string;
+  lastSuccessAt?: string;
+  latestRun?: SyncRun | null;
+};
+
+export type SyncReadiness = {
+  status: "ready" | "not_configured" | "blocked" | "permission_denied" | "not_found" | "rate_limited" | "transient_failure" | "invalid_configuration";
+  canSync: boolean;
+  blockers: string[];
+  diagnostics: {
+    credentialConfigured: boolean;
+    spreadsheetConfigured: boolean;
+    headerUsable: boolean;
+    mappedColumnsUsable: boolean;
+    identityIndexStatus: "not_verified" | "not_required";
+  };
 };
 
 export type AuditEvent = {

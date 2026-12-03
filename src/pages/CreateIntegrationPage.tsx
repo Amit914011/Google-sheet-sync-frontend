@@ -14,6 +14,9 @@ interface IntegrationForm {
   description: string;
   leadSource: string;
   sheetName: string;
+  spreadsheetId: string;
+  dataRange: string;
+  googleCredentialRef: string;
   headerRow: number;
   fieldMappings: FieldMapping[];
   assignment: {
@@ -47,6 +50,9 @@ export default function CreateIntegrationPage() {
     description: "",
     leadSource: "website",
     sheetName: "",
+    spreadsheetId: "",
+    dataRange: "",
+    googleCredentialRef: "",
     headerRow: 1,
     fieldMappings: [],
     assignment: {
@@ -63,7 +69,7 @@ export default function CreateIntegrationPage() {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [createdToken, setCreatedToken] = useState<string | null>(null);
 
-  const { success, error } = useToast();
+  const { success, warning, error } = useToast();
   const navigate = useNavigate();
 
   const handleChange = (
@@ -73,7 +79,7 @@ export default function CreateIntegrationPage() {
   ) => {
     const { name, value } = e.target;
 
-    if (name === "name" || name === "description" || name === "leadSource") {
+    if (name === "name" || name === "description" || name === "leadSource" || name === "sheetName" || name === "spreadsheetId" || name === "dataRange" || name === "googleCredentialRef") {
       setForm((prev) => ({
         ...prev,
         [name]: value,
@@ -213,9 +219,15 @@ export default function CreateIntegrationPage() {
           rule: form.assignment.type === "configured" ? form.assignment.rule.trim() : "",
         },
         syncPolicy: form.syncPolicy,
+        spreadsheetId: form.spreadsheetId.trim() || undefined,
+        dataRange: form.dataRange.trim() || undefined,
+        googleCredentialRef: form.googleCredentialRef.trim() || undefined,
       });
 
       success("Integration created successfully");
+      if (created.auditWarning) {
+        warning("Integration created with an audit warning", created.auditWarning);
+      }
       // The token is shown only once by the backend; display it before leaving.
       setCreatedToken(created.token);
     } catch (err: unknown) {
@@ -245,6 +257,22 @@ export default function CreateIntegrationPage() {
       <form onSubmit={handleSubmit} className="space-y-6">
         <section className="space-y-4 rounded-lg border p-5">
           <h2 className="text-lg font-medium">Basic Information</h2>
+
+          <div>
+            <label htmlFor="spreadsheetId" className="mb-1 block text-sm font-medium">Spreadsheet ID</label>
+            <input id="spreadsheetId" name="spreadsheetId" value={form.spreadsheetId} onChange={handleChange} disabled={isSubmitting} placeholder="Google spreadsheet ID" className="w-full rounded-md border px-3 py-2" />
+            <p className="mt-1 text-xs text-gray-500">Stored as configuration only; credentials are never entered here.</p>
+          </div>
+
+          <div>
+            <label htmlFor="dataRange" className="mb-1 block text-sm font-medium">Data range (optional)</label>
+            <input id="dataRange" name="dataRange" value={form.dataRange} onChange={handleChange} disabled={isSubmitting} placeholder="Leads" className="w-full rounded-md border px-3 py-2" />
+          </div>
+
+          <div>
+            <label htmlFor="googleCredentialRef" className="mb-1 block text-sm font-medium">Credential reference (optional)</label>
+            <input id="googleCredentialRef" name="googleCredentialRef" value={form.googleCredentialRef} onChange={handleChange} disabled={isSubmitting} placeholder="Configured server-side reference" className="w-full rounded-md border px-3 py-2" />
+          </div>
 
           <div>
             <label htmlFor="name" className="mb-1 block text-sm font-medium">

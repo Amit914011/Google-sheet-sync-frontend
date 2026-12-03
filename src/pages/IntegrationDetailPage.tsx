@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { useParams, Link, useNavigate } from "react-router-dom";
 import { api, getErrorMessage } from "../lib/api";
-import type { Integration, IntegrationStatus } from "../lib/api";
+import type { AuditAwareResponse, Integration, IntegrationStatus, SyncReadiness } from "../lib/api";
 import { Button } from "../components/ui/Button";
 import { Card, CardContent, CardHeader, CardTitle } from "../components/ui/Card";
 import { Badge } from "../components/ui/Badge";
@@ -20,19 +20,28 @@ const STATUS_CONFIG: Record<IntegrationStatus, { label: string; variant: BadgeVa
 
 export default function IntegrationDetailPage() {
   const { id } = useParams<{ id: string }>();
-  const { success, error } = useToast();
+  const { success, warning, error } = useToast();
   const navigate = useNavigate();
   const [integration, setIntegration] = useState<Integration | null>(null);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [newToken, setNewToken] = useState<string | null>(null);
+  const [syncing, setSyncing] = useState(false);
+  const [readiness, setReadiness] = useState<SyncReadiness | null>(null);
+  const [testingConnection, setTestingConnection] = useState(false);
 
   const load = useCallback(
     async (isCancelled: () => boolean = () => false) => {
       if (!id) return;
       try {
         const res = await api.getIntegration(id);
-        if (!isCancelled()) setIntegration(res?.integration ?? null);
+        if (!isCancelled()) {
+          setIntegration(res?.integration ?? null);
+          if (res?.integration?.leadSource === "google_sheets") {
+            const readinessResult = await api.getIntegrationSyncReadiness(id);
+            if (!isCancelled()) setReadiness(readinessResult);
+          }
+        }
       } catch (err) {
         if (!isCancelled()) {
           error("Failed to load integration", getErrorMessage(err));
@@ -53,11 +62,20 @@ export default function IntegrationDetailPage() {
     };
   }, [load]);
 
-  const runAction = async (action: () => Promise<unknown>, successMessage: string, failureMessage: string) => {
+  const reportAuditWarning = (result: AuditAwareResponse) => {
+    if (result.auditWarning) warning("Mutation completed with an audit warning", result.auditWarning);
+  };
+
+  const runAction = async (
+    action: () => Promise<AuditAwareResponse>,
+    successMessage: string,
+    failureMessage: string,
+  ) => {
     setBusy(true);
     try {
-      await action();
+      const result = await action();
       success(successMessage);
+      reportAuditWarning(result);
       await load();
     } catch (err) {
       error(failureMessage, getErrorMessage(err));
@@ -72,8 +90,9 @@ export default function IntegrationDetailPage() {
 
     setBusy(true);
     try {
-      await api.archiveIntegration(id);
+      const result = await api.archiveIntegration(id);
       success("Integration archived");
+      reportAuditWarning(result);
       navigate("/integrations");
     } catch (err) {
       error("Failed to archive integration", getErrorMessage(err));
@@ -89,11 +108,41 @@ export default function IntegrationDetailPage() {
     try {
       const res = await api.rotateToken(id);
       setNewToken(res.token);
+      reportAuditWarning(res);
     } catch (err) {
       error("Failed to rotate token", getErrorMessage(err));
     } finally {
       setBusy(false);
     }
+  };
+
+  const handleSync = async () => {
+    if (!id) return;
+    setSyncing(true);
+    try {
+      const result = await api.syncIntegration(id);
+      const sync = result.sync;
+      if (sync.status === "success") success(`Sync completed: ${sync.rowsImported} rows imported`);
+      else warning("Sync completed with issues", sync.errorSummary || `${sync.rowsSkipped} rows skipped`);
+      if (sync.auditWarning) warning("Sync completed with an audit warning", sync.auditWarning);
+      await load();
+    } catch (err) {
+      error("Sync failed", getErrorMessage(err));
+    } finally { setSyncing(false); }
+  };
+
+  const handleTestConnection = async () => {
+    if (!id) return;
+    setTestingConnection(true);
+    try {
+      const result = await api.testIntegrationConnection(id);
+      setReadiness(result);
+      if (result.status === "ready") success("Google Sheets connection is ready");
+      else warning("Google Sheets connection is not ready", result.blockers[0] || "Review the integration configuration");
+      reportAuditWarning(result);
+    } catch (err) {
+      error("Connection test failed", getErrorMessage(err));
+    } finally { setTestingConnection(false); }
   };
 
   if (loading) {
@@ -179,7 +228,7 @@ export default function IntegrationDetailPage() {
                   <Button
                     variant="outline"
                     className="w-full"
-                    disabled={busy}
+                    disabled={busy || syncing}
                     onClick={() => void runAction(() => api.pauseIntegration(id), "Integration paused", "Failed to pause integration")}
                   >
                     Pause
@@ -188,7 +237,7 @@ export default function IntegrationDetailPage() {
                   <Button
                     variant="outline"
                     className="w-full"
-                    disabled={busy}
+                    disabled={busy || syncing}
                     onClick={() => void runAction(() => api.resumeIntegration(id), "Integration resumed", "Failed to resume integration")}
                   >
                     Resume
@@ -198,6 +247,16 @@ export default function IntegrationDetailPage() {
                 <Button variant="outline" className="w-full" disabled title="Editing is not available yet">
                   Edit Configuration
                 </Button>
+                {integration.leadSource === "google_sheets" && (
+                  <>
+                    <Button variant="outline" className="w-full" disabled={busy || syncing || testingConnection} onClick={() => void handleTestConnection()}>
+                      {testingConnection ? "Testing..." : "Test connection"}
+                    </Button>
+                    <Button variant="default" className="w-full" disabled={busy || syncing || testingConnection || readiness === null || readiness.canSync === false} onClick={() => void handleSync()}>
+                      {syncing ? "Syncing..." : "Sync now"}
+                    </Button>
+                  </>
+                )}
                 <Button
                   variant="outline"
                   className="w-full text-red-600 hover:bg-red-50 border-red-200"
@@ -227,6 +286,16 @@ export default function IntegrationDetailPage() {
               </span>
               <span className="text-gray-500">{new Date(integration.lastSyncAt).toLocaleString()}</span>
             </div>
+          </CardContent>
+        </Card>
+      )}
+
+      {integration.leadSource === "google_sheets" && readiness && (
+        <Card>
+          <CardHeader><CardTitle>Sync readiness</CardTitle></CardHeader>
+          <CardContent>
+            <p className={readiness.canSync ? "text-green-600" : "text-amber-700"}>{readiness.canSync ? "Ready for synchronization" : "Synchronization blocked"}</p>
+            {!readiness.canSync && <ul className="mt-2 list-disc pl-5 text-sm text-gray-600">{readiness.blockers.map((blocker) => <li key={blocker}>{blocker}</li>)}</ul>}
           </CardContent>
         </Card>
       )}
