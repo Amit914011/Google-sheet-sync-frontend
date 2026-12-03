@@ -1,0 +1,376 @@
+/**
+ * Typed API client for the Google Sheets Automation backend.
+ * Uses relative /api URLs (proxied by Vite to http://127.0.0.1:5000 in dev).
+ *
+ * The backend wraps every response as { code, message, data }.
+ * `request()` unwraps `data` so callers receive the payload directly,
+ * e.g. listIntegrations() resolves to { items, total, page, limit, totalPages }.
+ */
+
+type Envelope = {
+  code?: string;
+  message?: string;
+  data?: unknown;
+};
+
+export class ApiError extends Error {
+  code: string;
+  status: number;
+  data: Record<string, unknown>;
+
+  constructor(message: string, code: string, status: number, data: Record<string, unknown> = {}) {
+    super(message);
+    this.name = "ApiError";
+    this.code = code;
+    this.status = status;
+    this.data = data;
+  }
+}
+
+/** Convert any thrown value into a readable message for toasts. */
+export function getErrorMessage(err: unknown): string {
+  if (err instanceof ApiError) {
+    const issues = err.data.issues;
+    if (Array.isArray(issues) && issues.length > 0) {
+      const details = issues
+        .map((issue) => {
+          const entry = issue as { path?: unknown; message?: unknown };
+          const message = typeof entry.message === "string" ? entry.message : "";
+          const path = typeof entry.path === "string" && entry.path ? `${entry.path}: ` : "";
+          return `${path}${message}`.trim();
+        })
+        .filter(Boolean)
+        .slice(0, 3)
+        .join("; ");
+      if (details) return details;
+    }
+    return err.message;
+  }
+  if (err instanceof Error) return err.message;
+  return "An unexpected error occurred.";
+}
+
+async function parseBody(res: Response): Promise<unknown> {
+  const text = await res.text();
+  if (!text) return {};
+  try {
+    return JSON.parse(text);
+  } catch {
+    return null;
+  }
+}
+
+export class ApiClient {
+  private base = "/api";
+  private csrfToken: string | null = null;
+
+  private async ensureCsrf(): Promise<string> {
+    if (this.csrfToken) return this.csrfToken;
+    const res = await fetch(`${this.base}/v1/auth/csrf`, { credentials: "include", cache: "no-store" });
+    const parsed = await parseBody(res) as Envelope | null;
+    const token = parsed?.data && typeof parsed.data === "object"
+      ? (parsed.data as { csrfToken?: unknown }).csrfToken
+      : undefined;
+    if (!res.ok || typeof token !== "string") throw new ApiError("Could not establish a secure request token.", "CSRF_FAILED", res.status);
+    this.csrfToken = token;
+    return token;
+  }
+
+  clearCsrf(): void { this.csrfToken = null; }
+
+  private async request<T>(input: string, init: RequestInit = {}, unwrap = true): Promise<T> {
+    let res: Response;
+    const method = (init.method || "GET").toUpperCase();
+    const csrf = ["POST", "PUT", "PATCH", "DELETE"].includes(method) ? await this.ensureCsrf() : undefined;
+
+    try {
+      res = await fetch(`${this.base}${input}`, {
+        ...init,
+        credentials: "include",
+        headers: {
+          "Content-Type": "application/json",
+          ...(csrf ? { "X-CSRF-Token": csrf } : {}),
+          ...(init.headers as Record<string, string> | undefined),
+        },
+      });
+    } catch {
+      throw new ApiError(
+        "Could not reach the server. Check that the backend is running.",
+        "NETWORK_ERROR",
+        0
+      );
+    }
+
+    const parsed = await parseBody(res);
+    const body: Envelope = parsed !== null && typeof parsed === "object" ? (parsed as Envelope) : {};
+
+    if (!res.ok) {
+      throw new ApiError(
+        body.message || `Request failed with status ${res.status}`,
+        body.code || "REQUEST_FAILED",
+        res.status,
+        (body.data as Record<string, unknown>) || {}
+      );
+    }
+
+    if (parsed === null) {
+      throw new ApiError("The server returned an invalid response.", "INVALID_RESPONSE", res.status);
+    }
+
+    return (unwrap ? body.data : parsed) as T;
+  }
+
+  get<T>(input: string): Promise<T> {
+    return this.request<T>(input, { method: "GET" });
+  }
+
+  post<T>(input: string, body?: unknown): Promise<T> {
+    return this.request<T>(input, {
+      method: "POST",
+      body: body !== undefined ? JSON.stringify(body) : undefined,
+    });
+  }
+
+  patch<T>(input: string, body?: unknown): Promise<T> {
+    return this.request<T>(input, {
+      method: "PATCH",
+      body: body !== undefined ? JSON.stringify(body) : undefined,
+    });
+  }
+
+  /** The health endpoint is not wrapped in the standard envelope. */
+  health() {
+    return this.request<{ success: boolean; message: string; database: string }>(
+      "/health",
+      { method: "GET" },
+      false
+    );
+  }
+
+  async login(identity: string, password: string) {
+    const result = await this.post<{ user: AuthUser }>("/v1/auth/login", { identity, password });
+    this.clearCsrf();
+    await this.ensureCsrf();
+    return result;
+  }
+
+  getSession() { return this.get<{ user: AuthUser }>('/v1/auth/session'); }
+
+  async logout() {
+    const result = await this.post<Record<string, never>>("/v1/auth/logout");
+    this.clearCsrf();
+    return result;
+  }
+
+  // Dashboard
+  getDashboardSummary() {
+    return this.get<DashboardSummary>("/v1/dashboard/summary");
+  }
+
+  // Integrations
+  listIntegrations(params?: {
+    page?: number;
+    limit?: number;
+    search?: string;
+    status?: string;
+    sortBy?: string;
+    sortOrder?: string;
+  }) {
+    const qs = new URLSearchParams();
+    if (params?.page) qs.set("page", String(params.page));
+    if (params?.limit) qs.set("limit", String(params.limit));
+    if (params?.search) qs.set("search", params.search);
+    if (params?.status) qs.set("status", params.status);
+    if (params?.sortBy) qs.set("sortBy", params.sortBy);
+    if (params?.sortOrder) qs.set("sortOrder", params.sortOrder);
+    return this.get<Paginated<Integration>>(`/v1/integrations?${qs}`);
+  }
+
+  createIntegration(body: {
+    name: string;
+    description?: string;
+    leadSource: string;
+    sheetName: string;
+    headerRow: number;
+    fieldMappings: Array<{ sheetColumn: string; leadField: string }>;
+    assignment: { type: string; rule: string };
+    syncPolicy: { policy: string; pollingIntervalMinutes: number };
+  }) {
+    return this.post<{
+      integration: Integration;
+      token: string;
+      tokenWarning: string;
+    }>("/v1/integrations", body);
+  }
+
+  getIntegration(id: string) {
+    return this.get<{ integration: Integration }>(`/v1/integrations/${encodeURIComponent(id)}`);
+  }
+
+  updateIntegration(id: string, body: Partial<Integration>) {
+    return this.patch<{ integration: Integration }>(
+      `/v1/integrations/${encodeURIComponent(id)}`,
+      body
+    );
+  }
+
+  pauseIntegration(id: string) {
+    return this.post<{ integration: Integration }>(
+      `/v1/integrations/${encodeURIComponent(id)}/pause`
+    );
+  }
+
+  resumeIntegration(id: string) {
+    return this.post<{ integration: Integration }>(
+      `/v1/integrations/${encodeURIComponent(id)}/resume`
+    );
+  }
+
+  archiveIntegration(id: string) {
+    return this.post<{ integration: Integration }>(
+      `/v1/integrations/${encodeURIComponent(id)}/archive`
+    );
+  }
+
+  rotateToken(id: string) {
+    return this.post<{ token: string; tokenWarning: string }>(
+      `/v1/integrations/${encodeURIComponent(id)}/rotate-token`
+    );
+  }
+
+  // Sync runs
+  listSyncRuns(params?: {
+    page?: number;
+    limit?: number;
+    integrationId?: string;
+    status?: string;
+  }) {
+    const qs = new URLSearchParams();
+    if (params?.page) qs.set("page", String(params.page));
+    if (params?.limit) qs.set("limit", String(params.limit));
+    if (params?.integrationId) qs.set("integrationId", params.integrationId);
+    if (params?.status) qs.set("status", params.status);
+    return this.get<Paginated<SyncRun>>(`/v1/sync-runs?${qs}`);
+  }
+
+  listSyncRunsForIntegration(
+    id: string,
+    params?: { page?: number; limit?: number; status?: string }
+  ) {
+    const qs = new URLSearchParams();
+    if (params?.page) qs.set("page", String(params.page));
+    if (params?.limit) qs.set("limit", String(params.limit));
+    if (params?.status) qs.set("status", params.status);
+    return this.get<Paginated<SyncRun>>(
+      `/v1/integrations/${encodeURIComponent(id)}/sync-runs?${qs}`
+    );
+  }
+
+  // Audit events
+  listAuditEvents(params?: {
+    page?: number;
+    limit?: number;
+    integrationId?: string;
+    eventType?: string;
+  }) {
+    const qs = new URLSearchParams();
+    if (params?.page) qs.set("page", String(params.page));
+    if (params?.limit) qs.set("limit", String(params.limit));
+    if (params?.integrationId) qs.set("integrationId", params.integrationId);
+    if (params?.eventType) qs.set("eventType", params.eventType);
+    return this.get<Paginated<AuditEvent>>(`/v1/audit-events?${qs}`);
+  }
+}
+
+export const api = new ApiClient();
+
+// Shared types mirroring backend models
+export type Paginated<T> = {
+  items: T[];
+  total: number;
+  page: number;
+  limit: number;
+  totalPages: number;
+};
+
+export type IntegrationStatus = "draft" | "active" | "paused" | "archived";
+export type LeadSource = "website" | "google_sheets";
+export type SyncRunStatus = "success" | "partial" | "failed" | "skipped";
+
+export type FieldMapping = {
+  sheetColumn: string;
+  leadField: string;
+};
+
+export type AssignmentConfig = {
+  type: "configured" | "unassigned";
+  rule: string;
+};
+
+export type SyncPolicy = {
+  policy: "newrows";
+  pollingIntervalMinutes: number;
+};
+
+export type CursorMetadata = {
+  lastRowIndex?: number;
+  lastRowFingerprint?: string;
+  lastSyncedAt?: string;
+  externalRowIds?: string[];
+};
+
+export type Integration = {
+  _id?: string;
+  integrationId: string;
+  name: string;
+  description: string;
+  status: IntegrationStatus;
+  leadSource: LeadSource;
+  sheetName: string;
+  headerRow: number;
+  fieldMappings: FieldMapping[];
+  assignment: AssignmentConfig;
+  syncPolicy: SyncPolicy;
+  cursor: CursorMetadata;
+  lastSyncAt?: string;
+  lastSyncStatus?: SyncRunStatus;
+  createdAt: string;
+  updatedAt: string;
+  archivedAt?: string;
+};
+
+export type SyncRun = {
+  _id?: string;
+  integrationId: string;
+  status: SyncRunStatus;
+  startedAt: string;
+  finishedAt?: string;
+  rowsRead: number;
+  rowsImported: number;
+  rowsSkipped: number;
+  duplicateCount: number;
+  errorCount: number;
+  errorSummary?: string;
+  cursorBefore?: Record<string, unknown>;
+  cursorAfter?: Record<string, unknown>;
+  createdAt: string;
+};
+
+export type AuditEvent = {
+  _id?: string;
+  eventType: string;
+  integrationId?: string;
+  actorId?: string;
+  timestamp: string;
+  metadata: Record<string, unknown>;
+};
+
+export type DashboardSummary = {
+  totalIntegrations: number;
+  activeIntegrations: number;
+  pausedIntegrations: number;
+  recentSyncErrors: number;
+  lastSyncAt?: string | null;
+};
+
+export type AuthUser = { username: string; email: string; role: "admin" };
