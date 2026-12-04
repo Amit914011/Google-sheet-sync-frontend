@@ -12,6 +12,7 @@ import { useToast } from "@/components/ui/ToastProvider";
 type BadgeVariant = "default" | "secondary" | "success" | "warning" | "destructive";
 
 const STATUS_CONFIG: Record<SyncRunStatus, { label: string; variant: BadgeVariant }> = {
+  running: { label: "Running", variant: "warning" },
   success: { label: "Success", variant: "success" },
   partial: { label: "Partial", variant: "warning" },
   failed: { label: "Failed", variant: "destructive" },
@@ -88,7 +89,7 @@ export default function SyncHistoryPage() {
           ) : (
             <div className="overflow-x-auto">
               <Table>
-                <TableHeader><TableRow><TableHead>Integration</TableHead><TableHead className="text-center">Status</TableHead><TableHead className="text-right">Rows Read</TableHead><TableHead className="text-right">Imported</TableHead><TableHead className="text-right">Errors</TableHead><TableHead className="text-right">Started</TableHead></TableRow></TableHeader>
+                <TableHeader><TableRow><TableHead>Integration</TableHead><TableHead className="text-center">Status</TableHead><TableHead className="text-right">Rows Read</TableHead><TableHead className="text-right">Created</TableHead><TableHead className="text-right">Updated</TableHead><TableHead className="text-right">Skipped</TableHead><TableHead className="text-right">Duplicates</TableHead><TableHead className="text-right">Errors</TableHead><TableHead>Started</TableHead><TableHead>Finished</TableHead><TableHead>Error summary</TableHead></TableRow></TableHeader>
                 <TableBody>
                   {items.map((run, index) => {
                     const cfg = STATUS_CONFIG[run.status] ?? STATUS_CONFIG.success;
@@ -97,9 +98,14 @@ export default function SyncHistoryPage() {
                         <TableCell className="font-medium">{run.integrationId}</TableCell>
                         <TableCell className="text-center"><Badge variant={cfg.variant}>{cfg.label}</Badge></TableCell>
                         <TableCell className="text-right">{run.rowsRead}</TableCell>
-                        <TableCell className="text-right">{run.rowsImported}</TableCell>
+                        <TableCell className="text-right">{run.rowsCreated}</TableCell>
+                        <TableCell className="text-right">{run.rowsUpdated}</TableCell>
+                        <TableCell className="text-right">{run.rowsSkipped}</TableCell>
+                        <TableCell className="text-right">{run.duplicateCount}</TableCell>
                         <TableCell className="text-right">{run.errorCount}</TableCell>
-                        <TableCell className="text-right text-sm text-gray-500">{new Date(run.startedAt).toLocaleString()}</TableCell>
+                        <TableCell className="text-sm text-gray-500">{new Date(run.startedAt).toLocaleString()}</TableCell>
+                        <TableCell className="text-sm text-gray-500">{run.finishedAt ? new Date(run.finishedAt).toLocaleString() : "In progress"}</TableCell>
+                        <TableCell className="max-w-xs whitespace-normal text-sm text-red-700">{run.errorSummary || "-"}</TableCell>
                       </TableRow>
                     );
                   })}

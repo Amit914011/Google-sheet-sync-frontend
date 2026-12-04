@@ -354,7 +354,7 @@ export type Paginated<T> = {
 
 export type IntegrationStatus = "draft" | "active" | "paused" | "archived";
 export type LeadSource = "website" | "google_sheets";
-export type SyncRunStatus = "success" | "partial" | "failed" | "skipped";
+export type SyncRunStatus = "running" | "success" | "partial" | "failed" | "skipped";
 
 export type FieldMapping = {
   sheetColumn: string;
@@ -404,6 +404,8 @@ export type Integration = {
 
 export type SyncRun = {
   _id?: string;
+  runId?: string;
+  baselineInitialized?: boolean;
   integrationId: string;
   status: SyncRunStatus;
   startedAt: string;

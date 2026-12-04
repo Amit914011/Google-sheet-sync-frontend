@@ -30,6 +30,7 @@ export default function IntegrationDetailPage() {
   const [syncing, setSyncing] = useState(false);
   const [readiness, setReadiness] = useState<SyncReadiness | null>(null);
   const [testingConnection, setTestingConnection] = useState(false);
+  const [latestSyncRun, setLatestSyncRun] = useState<import("../lib/api").SyncRun | null>(null);
   const [editOpen, setEditOpen] = useState(false);
   const [editSaving, setEditSaving] = useState(false);
   const [editError, setEditError] = useState<string | null>(null);
@@ -55,8 +56,15 @@ export default function IntegrationDetailPage() {
         if (!isCancelled()) {
           setIntegration(res?.integration ?? null);
           if (res?.integration?.leadSource === "google_sheets") {
-            const readinessResult = await api.getIntegrationSyncReadiness(id);
-            if (!isCancelled()) setReadiness(readinessResult);
+            const [readinessResult, statusResult, runsResult] = await Promise.all([
+              api.getIntegrationSyncReadiness(id),
+              api.getIntegrationSyncStatus(id),
+              api.listSyncRunsForIntegration(id, { page: 1, limit: 1 }),
+            ]);
+            if (!isCancelled()) {
+              setReadiness(readinessResult);
+              setLatestSyncRun(statusResult.latestRun ?? runsResult.items[0] ?? null);
+            }
           }
         }
       } catch (err) {
@@ -248,6 +256,7 @@ export default function IntegrationDetailPage() {
       const result = await api.syncIntegration(id);
       const sync = result.sync;
       if (sync.status === "success") success(`Sync completed: ${sync.rowsImported} rows imported`);
+      else if (sync.baselineInitialized) warning("Baseline initialized", sync.errorSummary || "Historical rows were skipped");
       else warning("Sync completed with issues", sync.errorSummary || `${sync.rowsSkipped} rows skipped`);
       if (sync.auditWarning) warning("Sync completed with an audit warning", sync.auditWarning);
       await load();
@@ -465,18 +474,25 @@ export default function IntegrationDetailPage() {
         </div>
       </Modal>
 
-      {integration.lastSyncAt && (
+      {latestSyncRun && (
         <Card>
           <CardHeader>
-            <CardTitle>Last Sync</CardTitle>
+            <CardTitle>Latest Sync</CardTitle>
           </CardHeader>
           <CardContent>
-            <div className="flex items-center gap-4 text-sm">
-              <span className={`font-medium ${integration.lastSyncStatus === "success" ? "text-green-600" : "text-red-600"}`}>
-                {integration.lastSyncStatus ?? "unknown"}
+            <div className="flex flex-wrap items-center gap-4 text-sm">
+              <span className={`font-medium ${latestSyncRun.status === "success" ? "text-green-600" : latestSyncRun.status === "running" ? "text-amber-700" : "text-red-600"}`}>
+                {latestSyncRun.status}
               </span>
-              <span className="text-gray-500">{new Date(integration.lastSyncAt).toLocaleString()}</span>
+              <span className="text-gray-500">Started {new Date(latestSyncRun.startedAt).toLocaleString()}</span>
+              <span className="text-gray-500">Read {latestSyncRun.rowsRead}</span>
+              <span className="text-gray-500">Created {latestSyncRun.rowsCreated}</span>
+              <span className="text-gray-500">Updated {latestSyncRun.rowsUpdated}</span>
+              <span className="text-gray-500">Skipped {latestSyncRun.rowsSkipped}</span>
+              <span className="text-gray-500">Duplicates {latestSyncRun.duplicateCount}</span>
+              <span className="text-gray-500">Errors {latestSyncRun.errorCount}</span>
             </div>
+            {latestSyncRun.errorSummary && <p className="mt-3 text-sm text-red-700">{latestSyncRun.errorSummary}</p>}
           </CardContent>
         </Card>
       )}
