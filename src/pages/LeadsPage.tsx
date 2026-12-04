@@ -14,6 +14,7 @@ const DISPLAY_FIELDS = [
   ["Email", "email"],
   ["Phone", "phone"],
   ["Company", "company"],
+  ["Address", "address"],
   ["Message", "message"],
 ] as const;
 
@@ -21,6 +22,55 @@ const displayValue = (value: unknown): string => {
   if (typeof value === "string" || typeof value === "number" || typeof value === "boolean") return String(value);
   return "—";
 };
+
+export function IntegrationRecordTableRow({ item, onView }: { item: IntegrationRecord; onView: (item: IntegrationRecord) => void }) {
+  return (
+    <TableRow>
+      <TableCell><Badge variant="secondary">Integration Record</Badge></TableCell>
+      <TableCell>{displayValue(item.fields.name)}</TableCell>
+      <TableCell>{displayValue(item.fields.email)}</TableCell>
+      <TableCell>{displayValue(item.fields.phone)}</TableCell>
+      <TableCell>{displayValue(item.fields.company)}</TableCell>
+      <TableCell>{displayValue(item.fields.address)}</TableCell>
+      <TableCell>{item.integrationName || "—"}</TableCell>
+      <TableCell>{item.sheetName || "—"}</TableCell>
+      <TableCell>{item.rowNumber ?? "—"}</TableCell>
+      <TableCell><Badge variant="warning">Not verified</Badge></TableCell>
+      <TableCell className="whitespace-nowrap text-sm text-gray-500">{new Date(item.createdAt).toLocaleString()}</TableCell>
+      <TableCell>
+        <Button type="button" variant="outline" size="sm" onClick={() => onView(item)}>View</Button>
+      </TableCell>
+    </TableRow>
+  );
+}
+
+export function IntegrationRecordDetails({ item }: { item: IntegrationRecord }) {
+  return (
+    <div className="max-h-[70vh] space-y-5 overflow-y-auto">
+      <dl className="grid grid-cols-1 gap-3 text-sm sm:grid-cols-2">
+        <div><dt className="text-gray-500">Integration</dt><dd className="font-medium">{item.integrationName || "—"}</dd></div>
+        <div><dt className="text-gray-500">Spreadsheet ID</dt><dd className="break-all font-medium">{item.spreadsheetId || "—"}</dd></div>
+        <div><dt className="text-gray-500">Sheet tab</dt><dd className="font-medium">{item.sheetName || "—"}</dd></div>
+        <div><dt className="text-gray-500">Source row</dt><dd className="font-medium">{item.rowNumber ?? "—"}</dd></div>
+        <div><dt className="text-gray-500">CRM Lead status</dt><dd className="font-medium">Not verified</dd></div>
+        <div><dt className="text-gray-500">Created</dt><dd className="font-medium">{new Date(item.createdAt).toLocaleString()}</dd></div>
+        <div><dt className="text-gray-500">Updated</dt><dd className="font-medium">{new Date(item.updatedAt).toLocaleString()}</dd></div>
+        {DISPLAY_FIELDS.map(([label, key]) => <div key={key}><dt className="text-gray-500">{label}</dt><dd className="break-words font-medium">{displayValue(item.fields[key])}</dd></div>)}
+      </dl>
+      <section aria-labelledby="original-fields-title">
+        <h3 id="original-fields-title" className="mb-2 text-sm font-semibold">Original sheet fields</h3>
+        <dl className="divide-y rounded-md border px-3">
+          {Object.entries(item.record).map(([key, value]) => (
+            <div key={key} className="grid grid-cols-1 gap-1 py-2 text-sm sm:grid-cols-[minmax(8rem,0.4fr)_1fr]">
+              <dt className="break-words text-gray-500">{key}</dt>
+              <dd className="break-words text-gray-900">{displayValue(value)}</dd>
+            </div>
+          ))}
+        </dl>
+      </section>
+    </div>
+  );
+}
 
 export default function LeadsPage() {
   const [items, setItems] = useState<IntegrationRecord[]>([]);
@@ -143,6 +193,7 @@ export default function LeadsPage() {
                       <TableHead>Email</TableHead>
                       <TableHead>Phone</TableHead>
                       <TableHead>Company</TableHead>
+                      <TableHead>Address</TableHead>
                       <TableHead>Integration</TableHead>
                       <TableHead>Sheet</TableHead>
                       <TableHead>Row</TableHead>
@@ -153,21 +204,7 @@ export default function LeadsPage() {
                   </TableHeader>
                   <TableBody>
                     {items.map((item) => (
-                      <TableRow key={item.id}>
-                        <TableCell><Badge variant="secondary">Integration Record</Badge></TableCell>
-                        <TableCell>{displayValue(item.fields.name)}</TableCell>
-                        <TableCell>{displayValue(item.fields.email)}</TableCell>
-                        <TableCell>{displayValue(item.fields.phone)}</TableCell>
-                        <TableCell>{displayValue(item.fields.company)}</TableCell>
-                        <TableCell>{item.integrationName || "—"}</TableCell>
-                        <TableCell>{item.sheetName || "—"}</TableCell>
-                        <TableCell>{item.rowNumber ?? "—"}</TableCell>
-                        <TableCell><Badge variant="warning">Not verified</Badge></TableCell>
-                        <TableCell className="whitespace-nowrap text-sm text-gray-500">{new Date(item.createdAt).toLocaleString()}</TableCell>
-                        <TableCell>
-                          <Button type="button" variant="outline" size="sm" onClick={() => setSelected(item)}>View</Button>
-                        </TableCell>
-                      </TableRow>
+                      <IntegrationRecordTableRow key={item.id} item={item} onView={setSelected} />
                     ))}
                   </TableBody>
                 </Table>
@@ -189,31 +226,7 @@ export default function LeadsPage() {
       </Card>
 
       <Modal isOpen={selected !== null} onClose={() => setSelected(null)} title="Integration Record">
-        {selected && (
-          <div className="max-h-[70vh] space-y-5 overflow-y-auto">
-            <dl className="grid grid-cols-1 gap-3 text-sm sm:grid-cols-2">
-              <div><dt className="text-gray-500">Integration</dt><dd className="font-medium">{selected.integrationName || "—"}</dd></div>
-              <div><dt className="text-gray-500">Spreadsheet ID</dt><dd className="break-all font-medium">{selected.spreadsheetId || "—"}</dd></div>
-              <div><dt className="text-gray-500">Sheet tab</dt><dd className="font-medium">{selected.sheetName || "—"}</dd></div>
-              <div><dt className="text-gray-500">Source row</dt><dd className="font-medium">{selected.rowNumber ?? "—"}</dd></div>
-              <div><dt className="text-gray-500">CRM Lead status</dt><dd className="font-medium">Not verified</dd></div>
-              <div><dt className="text-gray-500">Created</dt><dd className="font-medium">{new Date(selected.createdAt).toLocaleString()}</dd></div>
-              <div><dt className="text-gray-500">Updated</dt><dd className="font-medium">{new Date(selected.updatedAt).toLocaleString()}</dd></div>
-              {DISPLAY_FIELDS.map(([label, key]) => <div key={key}><dt className="text-gray-500">{label}</dt><dd className="break-words font-medium">{displayValue(selected.fields[key])}</dd></div>)}
-            </dl>
-            <section aria-labelledby="original-fields-title">
-              <h3 id="original-fields-title" className="mb-2 text-sm font-semibold">Original sheet fields</h3>
-              <dl className="divide-y rounded-md border px-3">
-                {Object.entries(selected.record).map(([key, value]) => (
-                  <div key={key} className="grid grid-cols-1 gap-1 py-2 text-sm sm:grid-cols-[minmax(8rem,0.4fr)_1fr]">
-                    <dt className="break-words text-gray-500">{key}</dt>
-                    <dd className="break-words text-gray-900">{displayValue(value)}</dd>
-                  </div>
-                ))}
-              </dl>
-            </section>
-          </div>
-        )}
+        {selected && <IntegrationRecordDetails item={selected} />}
       </Modal>
     </div>
   );

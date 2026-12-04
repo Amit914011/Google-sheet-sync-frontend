@@ -397,7 +397,7 @@ export default function CreateIntegrationPage() {
             />
             <p className="mt-1 text-xs text-gray-500">
               Each mapping needs a sheet column name and a lead field. Supported lead
-              fields: name, email, phone, company, message, source, external_record_id.
+              fields: name, email, phone, company, address, message, source, external_record_id.
             </p>
           </div>
         </section>
