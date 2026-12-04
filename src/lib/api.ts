@@ -268,6 +268,13 @@ export class ApiClient {
     );
   }
 
+  deleteIntegration(id: string) {
+    return this.request<{ integrationId: string } & AuditAwareResponse>(
+      `/v1/integrations/${encodeURIComponent(id)}`,
+      { method: "DELETE" }
+    );
+  }
+
   rotateToken(id: string) {
     return this.post<{ token: string; tokenWarning: string } & AuditAwareResponse>(
       `/v1/integrations/${encodeURIComponent(id)}/rotate-token`

@@ -109,6 +109,19 @@ describe("api client", () => {
     expect(fetchMock.mock.calls.some(([url]) => url === "/api/v1/integrations/int_1/sync")).toBe(false);
   });
 
+  it("sends exactly one authorized DELETE request for integration deletion", async () => {
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(new Response(JSON.stringify({ code: "OK", data: { csrfToken: "csrf-for-test" } }), { status: 200 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ code: "OK", data: { integrationId: "int_abc" } }), { status: 200 }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    await api.deleteIntegration("int_abc");
+
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(fetchMock.mock.calls[1][0]).toBe("/api/v1/integrations/int_abc");
+    expect(fetchMock.mock.calls[1][1]).toMatchObject({ method: "DELETE", credentials: "include" });
+  });
+
   it("includes browser credentials on CSRF, login, and restored-session requests", async () => {
     api.clearCsrf();
     const responses = [
