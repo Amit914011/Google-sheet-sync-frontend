@@ -47,6 +47,21 @@ describe("api client", () => {
     expect(res.total).toBe(1);
   });
 
+  it("lists persisted integration records through a credentialed GET", async () => {
+    const fetchMock = mockFetch(200, JSON.stringify({
+      code: "OK",
+      message: "Integration records retrieved",
+      data: { items: [], total: 0, page: 2, limit: 10, totalPages: 0 },
+    }));
+
+    const result = await api.listIntegrationRows({ page: 2, limit: 10, q: "Ada Example", integrationId: "int_rows" });
+
+    expect(fetchMock.mock.calls[0][0]).toBe("/api/v1/integration-rows?page=2&limit=10&q=Ada+Example&integrationId=int_rows");
+    expect(fetchMock.mock.calls[0][1]).toMatchObject({ method: "GET", credentials: "include" });
+    expect(result.total).toBe(0);
+    expect(result.items).toEqual([]);
+  });
+
   it("calls the dashboard summary endpoint", async () => {
     const fetchMock = mockFetch(
       200,

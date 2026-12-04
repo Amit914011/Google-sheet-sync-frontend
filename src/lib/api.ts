@@ -218,6 +218,15 @@ export class ApiClient {
     return this.get<Paginated<Integration>>(`/v1/integrations?${qs}`);
   }
 
+  listIntegrationRows(params?: { page?: number; limit?: number; q?: string; integrationId?: string }) {
+    const qs = new URLSearchParams();
+    if (params?.page) qs.set("page", String(params.page));
+    if (params?.limit) qs.set("limit", String(params.limit));
+    if (params?.q) qs.set("q", params.q);
+    if (params?.integrationId) qs.set("integrationId", params.integrationId);
+    return this.get<Paginated<IntegrationRecord>>(`/v1/integration-rows?${qs}`);
+  }
+
   createIntegration(body: {
     name: string;
     description?: string;
@@ -350,6 +359,22 @@ export type Paginated<T> = {
   page: number;
   limit: number;
   totalPages: number;
+};
+
+export type IntegrationRecord = {
+  id: string;
+  recordType: "integration_record";
+  crmLeadStatus: "not_verified";
+  integrationId: string;
+  integrationName?: string;
+  spreadsheetId?: string;
+  sheetName: string;
+  rowNumber: number;
+  externalRecordId?: string;
+  fields: Record<string, unknown>;
+  record: Record<string, string | number | boolean | null>;
+  createdAt: string;
+  updatedAt: string;
 };
 
 export type IntegrationStatus = "draft" | "active" | "paused" | "archived";

@@ -9,6 +9,7 @@ import { AuthProvider, useAuth } from "@/auth/AuthContext";
 // Page components (lazy loaded)
 const OverviewPage = React.lazy(() => import("@/pages/OverviewPage"));
 const IntegrationsPage = React.lazy(() => import("@/pages/IntegrationsPage"));
+const LeadsPage = React.lazy(() => import("@/pages/LeadsPage"));
 const CreateIntegrationPage = React.lazy(() => import("@/pages/CreateIntegrationPage"));
 const SyncHistoryPage = React.lazy(() => import("@/pages/SyncHistoryPage"));
 const ScriptTemplatesPage = React.lazy(() => import("@/pages/ScriptTemplatesPage"));
@@ -52,6 +53,7 @@ function ProtectedDashboard() {
   return <Layout><Routes>
     <Route path="/" element={<OverviewPage />} />
     <Route path="/integrations" element={<IntegrationsPage />} />
+    <Route path="/leads" element={<LeadsPage />} />
     <Route path="/integrations/create" element={<CreateIntegrationPage />} />
     <Route path="/integrations/:id" element={<IntegrationDetailPage />} />
     <Route path="/sync-history" element={<SyncHistoryPage />} />
@@ -64,6 +66,7 @@ function ProtectedDashboard() {
 function getPageTitle(path: string): string {
   if (path === "/") return "Overview";
   if (path === "/integrations") return "Integrations";
+  if (path === "/leads") return "Leads";
   if (path.startsWith("/integrations/create")) return "Create Integration";
   if (path.startsWith("/integrations/")) return "Integration Details";
   if (path === "/sync-history") return "Sync History";

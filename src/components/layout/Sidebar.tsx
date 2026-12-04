@@ -8,11 +8,13 @@ import {
   Settings,
   ChevronLeft,
   Link,
+  Users,
 } from "lucide-react";
 
 const NAV_ITEMS = [
   { href: "/", label: "Overview", icon: LayoutDashboard },
   { href: "/integrations", label: "Integrations", icon: Link },
+  { href: "/leads", label: "Leads", icon: Users },
   { href: "/integrations/create", label: "Create Integration", icon: Plus },
   { href: "/sync-history", label: "Sync History", icon: History },
   { href: "/script-templates", label: "Script Templates", icon: FileCode },
